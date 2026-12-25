@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+def signingPath = System.getenv('BAZINE_KEYSTORE')
+def hasReleaseKey = signingPath && System.getenv('BAZINE_STORE_PASSWORD') && System.getenv('BAZINE_KEY_ALIAS') && System.getenv('BAZINE_KEY_PASSWORD')
+
+android {
+    namespace 'dz.bazine.pizzeria'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'dz.bazine.pizzeria'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                storeFile file(signingPath)
+                storePassword System.getenv('BAZINE_STORE_PASSWORD')
+                keyAlias System.getenv('BAZINE_KEY_ALIAS')
+                keyPassword System.getenv('BAZINE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasReleaseKey) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main.assets.srcDir layout.buildDirectory.dir('generated/website')
+    }
+}
+
+// One source of truth: the website located at the root of the repository.
+def syncWebsite = tasks.register('syncWebsite', Sync) {
+    from(rootProject.projectDir.parentFile) {
+        include 'index.html', 'style.css', 'script.js', 'assets/**'
+    }
+    into layout.buildDirectory.dir('generated/website')
+}
+tasks.named('preBuild').configure { dependsOn syncWebsite }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

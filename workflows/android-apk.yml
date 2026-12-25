@@ -1,0 +1,72 @@
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'index.html'
+      - 'style.css'
+      - 'script.js'
+      - 'assets/**'
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Install Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+      - name: Install SDK Android 35
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+      - name: Build signed installable APK
+        working-directory: android
+        shell: bash
+        env:
+          BAZINE_KEYSTORE_BASE64: ${{ secrets.BAZINE_KEYSTORE_BASE64 }}
+          BAZINE_STORE_PASSWORD: ${{ secrets.BAZINE_STORE_PASSWORD }}
+          BAZINE_KEY_ALIAS: ${{ secrets.BAZINE_KEY_ALIAS }}
+          BAZINE_KEY_PASSWORD: ${{ secrets.BAZINE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          if [[ -n "$BAZINE_KEYSTORE_BASE64" ]]; then
+            export BAZINE_KEYSTORE="$RUNNER_TEMP/bazine-signing.jks"
+            trap 'rm -f "$BAZINE_KEYSTORE"' EXIT
+            printf '%s' "$BAZINE_KEYSTORE_BASE64" | base64 --decode > "$BAZINE_KEYSTORE"
+            : "${BAZINE_STORE_PASSWORD:?Missing BAZINE_STORE_PASSWORD}"
+            : "${BAZINE_KEY_ALIAS:?Missing BAZINE_KEY_ALIAS}"
+            : "${BAZINE_KEY_PASSWORD:?Missing BAZINE_KEY_PASSWORD}"
+            gradle --no-daemon :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/Pizzeria-Bazine.apk"
+          else
+            gradle --no-daemon :app:assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/dist/Pizzeria-Bazine.apk"
+          fi
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Pizzeria-Bazine.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pizzeria-Bazine-APK
+          path: dist/Pizzeria-Bazine.apk
+          if-no-files-found: error
+          retention-days: 30
